@@ -12,10 +12,11 @@ import (
 type Server struct {
 	Manager *lobby.Manager
 	Origin  string
+	hub     *hub
 }
 
 func New(manager *lobby.Manager, origin string) *Server {
-	return &Server{Manager: manager, Origin: origin}
+	return &Server{Manager: manager, Origin: origin, hub: newHub()}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -23,6 +24,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/lobbies", s.create)
 	mux.HandleFunc("POST /api/lobbies/{lobbyId}/join", s.join)
 	mux.HandleFunc("GET /api/lobbies/{lobbyId}", s.get)
+	mux.HandleFunc("GET /ws/lobbies/{lobbyId}", s.websocket)
 	return s.cors(mux)
 }
 
