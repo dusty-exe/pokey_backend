@@ -12,9 +12,10 @@ import (
 )
 
 type client struct {
-	conn     *websocket.Conn
-	playerID string
-	write    sync.Mutex
+	conn      *websocket.Conn
+	playerID  string
+	spectator bool
+	write     sync.Mutex
 }
 type room struct {
 	mu      sync.Mutex
@@ -49,9 +50,11 @@ func (s *Server) websocket(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	l.Lock()
-	p, valid := l.Authenticate(q.URL.Query().Get("playerId"), q.URL.Query().Get("token"))
+	id, token := q.URL.Query().Get("playerId"), q.URL.Query().Get("token")
+	p, playerValid := l.Authenticate(id, token)
+	spectatorValid := l.AuthenticateSpectator(id, token)
 	l.Unlock()
-	if !valid {
+	if !playerValid && !spectatorValid {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
@@ -59,22 +62,26 @@ func (s *Server) websocket(w http.ResponseWriter, q *http.Request) {
 	if err != nil {
 		return
 	}
-	c := &client{conn: conn, playerID: p.ID}
+	c := &client{conn: conn, playerID: id, spectator: spectatorValid}
 	r := s.room(l)
 	r.mu.Lock()
 	r.clients[c] = true
-	p.Connected = true
-	if r.table != nil {
-		r.table.SetConnected(p.ID, true)
+	if playerValid {
+		p.Connected = true
+		if r.table != nil {
+			r.table.SetConnected(p.ID, true)
+		}
 	}
 	r.broadcast()
 	r.mu.Unlock()
 	defer func() {
 		r.mu.Lock()
 		delete(r.clients, c)
-		p.Connected = false
-		if r.table != nil {
-			r.table.SetConnected(p.ID, false)
+		if playerValid {
+			p.Connected = false
+			if r.table != nil {
+				r.table.SetConnected(p.ID, false)
+			}
 		}
 		r.broadcast()
 		r.mu.Unlock()
@@ -101,6 +108,9 @@ func (s *Server) websocket(w http.ResponseWriter, q *http.Request) {
 }
 
 func (r *room) handle(c *client, typ string, a poker.Action, amount *int) error {
+	if c.spectator {
+		return textError("spectators cannot act")
+	}
 	switch typ {
 	case "start_game":
 		if c.playerID != r.lobby.HostPlayerID {
@@ -149,6 +159,9 @@ type textError string
 func (e textError) Error() string { return string(e) }
 func (r *room) sendCards(dealt map[string][]string) {
 	for c := range r.clients {
+		if c.spectator {
+			continue
+		}
 		if x := dealt[c.playerID]; len(x) == 2 {
 			c.send(map[string]any{"type": "hole_cards", "cards": x})
 		}

@@ -23,6 +23,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/lobbies", s.create)
 	mux.HandleFunc("POST /api/lobbies/{lobbyId}/join", s.join)
+	mux.HandleFunc("POST /api/lobbies/{lobbyId}/spectate", s.spectate)
 	mux.HandleFunc("GET /api/lobbies/{lobbyId}", s.get)
 	mux.HandleFunc("GET /ws/lobbies/{lobbyId}", s.websocket)
 	return s.cors(mux)
@@ -58,6 +59,15 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusUnprocessableEntity
 		}
 		writeError(w, status, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, credentials)
+}
+
+func (s *Server) spectate(w http.ResponseWriter, r *http.Request) {
+	credentials, err := s.Manager.Spectate(r.PathValue("lobbyId"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, credentials)
