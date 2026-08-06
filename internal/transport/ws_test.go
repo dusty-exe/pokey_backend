@@ -28,6 +28,16 @@ func dialPlayer(t *testing.T, base, lobbyID string, c lobby.Credentials) *websoc
 	}
 	return conn
 }
+func nextEnvelope(t *testing.T, c *websocket.Conn) envelope {
+	t.Helper()
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var e envelope
+	if err := c.ReadJSON(&e); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
 func nextState(t *testing.T, c *websocket.Conn) game.State {
 	t.Helper()
 	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -39,6 +49,45 @@ func nextState(t *testing.T, c *websocket.Conn) game.State {
 		if e.Type == "state" {
 			return e.State
 		}
+	}
+}
+
+func TestSpectatorSeesStateButCannotAct(t *testing.T) {
+	m := lobby.NewManager()
+	host, err := m.Create(lobby.Config{HostName: "A", SmallBlind: 5, BigBlind: 10, StartingStack: 100, MaxPlayers: 2, TurnTimeSeconds: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Join(host.LobbyID, "B"); err != nil {
+		t.Fatal(err)
+	}
+	spectator, err := m.Spectate(host.LobbyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewServer(New(m, "http://localhost").Handler())
+	defer httpServer.Close()
+	hostConn := dialPlayer(t, httpServer.URL, host.LobbyID, host)
+	defer hostConn.Close()
+	spectatorConn := dialPlayer(t, httpServer.URL, host.LobbyID, spectator)
+	defer spectatorConn.Close()
+
+	if err := hostConn.WriteJSON(map[string]any{"type": "start_game"}); err != nil {
+		t.Fatal(err)
+	}
+	e := nextEnvelope(t, spectatorConn)
+	if e.Type != "state" || e.State.Status != "in_progress" || len(e.State.Players) != 2 {
+		t.Fatalf("spectator did not receive public state: %+v", e)
+	}
+	if len(e.Cards) != 0 {
+		t.Fatalf("spectator received private cards: %+v", e.Cards)
+	}
+	if err := spectatorConn.WriteJSON(map[string]any{"type": "action", "action": "fold"}); err != nil {
+		t.Fatal(err)
+	}
+	e = nextEnvelope(t, spectatorConn)
+	if e.Type != "error" || e.Message != "spectators cannot act" {
+		t.Fatalf("unexpected spectator action response: %+v", e)
 	}
 }
 

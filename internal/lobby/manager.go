@@ -41,6 +41,11 @@ type Player struct {
 	Token     string `json:"-"`
 }
 
+type Spectator struct {
+	ID    string
+	Token string
+}
+
 type Lobby struct {
 	mu              sync.Mutex
 	ID              string
@@ -51,6 +56,7 @@ type Lobby struct {
 	MaxPlayers      int
 	TurnTimeSeconds int
 	Players         []*Player
+	Spectators      []*Spectator
 	HostPlayerID    string
 	Game            any
 }
@@ -121,6 +127,18 @@ func (m *Manager) Join(lobbyID, name string) (Credentials, error) {
 	return Credentials{PlayerID: id, PlayerToken: token}, nil
 }
 
+func (m *Manager) Spectate(lobbyID string) (Credentials, error) {
+	l, ok := m.Lookup(lobbyID)
+	if !ok {
+		return Credentials{}, ErrNotFound
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	id, token := randomID(12), randomID(24)
+	l.Spectators = append(l.Spectators, &Spectator{ID: id, Token: token})
+	return Credentials{PlayerID: id, PlayerToken: token}, nil
+}
+
 func nextSeat(players []*Player) int {
 	used := map[int]bool{}
 	for _, p := range players {
@@ -166,6 +184,15 @@ func (l *Lobby) Authenticate(playerID, token string) (*Player, bool) {
 		}
 	}
 	return nil, false
+}
+
+func (l *Lobby) AuthenticateSpectator(id, token string) bool {
+	for _, spectator := range l.Spectators {
+		if spectator.ID == id && spectator.Token == token {
+			return true
+		}
+	}
+	return false
 }
 
 func randomID(bytes int) string {

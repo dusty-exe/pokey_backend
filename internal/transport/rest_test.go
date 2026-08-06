@@ -53,4 +53,32 @@ func TestLobbyRESTLifecycle(t *testing.T) {
 		t.Fatalf("full join status %d", resp.StatusCode)
 	}
 	resp.Body.Close()
+	resp, err = http.Post(s.URL+"/api/lobbies/"+creds.LobbyID+"/spectate", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("spectate status %d", resp.StatusCode)
+	}
+	var spectator lobby.Credentials
+	if err := json.NewDecoder(resp.Body).Decode(&spectator); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if spectator.PlayerID == "" || spectator.PlayerToken == "" {
+		t.Fatalf("bad spectator credentials %+v", spectator)
+	}
+}
+
+func TestSpectateMissingLobby(t *testing.T) {
+	s := httptest.NewServer(New(lobby.NewManager(), "http://front").Handler())
+	defer s.Close()
+	resp, err := http.Post(s.URL+"/api/lobbies/missing/spectate", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("spectate missing lobby status %d", resp.StatusCode)
+	}
 }
