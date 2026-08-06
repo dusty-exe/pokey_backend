@@ -1,10 +1,12 @@
 package transport
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
+	"sync/atomic"
 
 	"pokey/internal/lobby"
 )
@@ -13,6 +15,7 @@ type Server struct {
 	Manager *lobby.Manager
 	Origin  string
 	hub     *hub
+	closing atomic.Bool
 }
 
 func New(manager *lobby.Manager, origin string) *Server {
@@ -25,7 +28,24 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/lobbies/{lobbyId}/join", s.join)
 	mux.HandleFunc("GET /api/lobbies/{lobbyId}", s.get)
 	mux.HandleFunc("GET /ws/lobbies/{lobbyId}", s.websocket)
-	return s.cors(mux)
+	return s.cors(s.whileRunning(mux))
+}
+
+// Shutdown rejects new requests, notifies connected players, and closes their
+// WebSocket connections so the HTTP server can finish draining.
+func (s *Server) Shutdown(ctx context.Context) error {
+	s.closing.Store(true)
+	return s.hub.shutdown(ctx)
+}
+
+func (s *Server) whileRunning(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.closing.Load() {
+			writeError(w, http.StatusServiceUnavailable, errors.New("server is shutting down"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {

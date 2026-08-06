@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"context"
 	"net/http"
 	"sync"
 	"time"
@@ -31,6 +32,39 @@ type hub struct {
 var upgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 
 func newHub() *hub { return &hub{rooms: map[string]*room{}} }
+
+func (h *hub) shutdown(ctx context.Context) error {
+	h.mu.Lock()
+	clients := make([]*client, 0)
+	for _, r := range h.rooms {
+		r.mu.Lock()
+		r.timer++
+		for c := range r.clients {
+			clients = append(clients, c)
+		}
+		r.mu.Unlock()
+	}
+	h.mu.Unlock()
+
+	var wg sync.WaitGroup
+	done := make(chan struct{})
+	for _, c := range clients {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.shutdown()
+		}()
+	}
+	go func() { wg.Wait(); close(done) }()
+
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (s *Server) room(l *lobby.Lobby) *room {
 	s.hub.mu.Lock()
 	defer s.hub.mu.Unlock()
@@ -62,6 +96,11 @@ func (s *Server) websocket(w http.ResponseWriter, q *http.Request) {
 	c := &client{conn: conn, playerID: p.ID}
 	r := s.room(l)
 	r.mu.Lock()
+	if s.closing.Load() {
+		c.shutdown()
+		r.mu.Unlock()
+		return
+	}
 	r.clients[c] = true
 	p.Connected = true
 	if r.table != nil {
@@ -211,4 +250,19 @@ func (r *room) broadcast() {
 		c.send(map[string]any{"type": "state", "state": s})
 	}
 }
-func (c *client) send(v any) { c.write.Lock(); defer c.write.Unlock(); _ = c.conn.WriteJSON(v) }
+func (c *client) send(v any) {
+	c.write.Lock()
+	defer c.write.Unlock()
+	_ = c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	_ = c.conn.WriteJSON(v)
+}
+
+func (c *client) shutdown() {
+	c.write.Lock()
+	defer c.write.Unlock()
+	deadline := time.Now().Add(time.Second)
+	_ = c.conn.SetWriteDeadline(deadline)
+	_ = c.conn.WriteJSON(map[string]any{"type": "shutdown", "message": "server is shutting down"})
+	_ = c.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, "server is shutting down"), deadline)
+	_ = c.conn.Close()
+}

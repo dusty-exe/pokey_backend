@@ -36,6 +36,8 @@ PORT=9000 FRONTEND_ORIGIN=https://pokey.example go run ./cmd/server
 
 The WebSocket accepts `start_game` and poker `action` messages and broadcasts table state. Hole cards are delivered only through a private `hole_cards` message to the player who owns them.
 
+During graceful shutdown, connected players receive `{"type":"shutdown","message":"server is shutting down"}` before the server closes their WebSocket with status 1001 (going away).
+
 ## Development checks
 
 ```sh
