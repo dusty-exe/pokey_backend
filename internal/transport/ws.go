@@ -156,6 +156,22 @@ func (r *room) sendCards(dealt map[string][]string) {
 }
 func (r *room) after() {
 	if r.table.Status == "hand_complete" {
+		history := lobby.HandHistory{
+			HandNumber: r.table.HandNumber,
+			Pot:        r.table.State().Pot,
+			Timestamp:  time.Now().UTC(),
+		}
+		for _, winner := range r.table.Result.Winners {
+			history.Winners = append(history.Winners, lobby.HandWinner{
+				PlayerID: winner.PlayerID, AmountWon: winner.AmountWon, HandDescription: winner.HandDescription,
+			})
+		}
+		for _, revealed := range r.table.Result.RevealedHands {
+			history.RevealedHands = append(history.RevealedHands, lobby.RevealedHand{
+				PlayerID: revealed.PlayerID, Cards: append([]string(nil), revealed.Cards...),
+			})
+		}
+		r.lobby.AddHandHistory(history)
 		r.timer++
 		time.AfterFunc(100*time.Millisecond, func() {
 			r.mu.Lock()

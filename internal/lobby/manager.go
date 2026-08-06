@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 )
 
 var (
@@ -41,6 +42,27 @@ type Player struct {
 	Token     string `json:"-"`
 }
 
+type HandWinner struct {
+	PlayerID        string `json:"playerId"`
+	AmountWon       int    `json:"amountWon"`
+	HandDescription string `json:"handDescription"`
+}
+
+type RevealedHand struct {
+	PlayerID string   `json:"playerId"`
+	Cards    []string `json:"cards"`
+}
+
+type HandHistory struct {
+	HandNumber    int            `json:"handNumber"`
+	Winners       []HandWinner   `json:"winners"`
+	Pot           int            `json:"pot"`
+	RevealedHands []RevealedHand `json:"revealedHands"`
+	Timestamp     time.Time      `json:"timestamp"`
+}
+
+const MaxHandHistory = 100
+
 type Lobby struct {
 	mu              sync.Mutex
 	ID              string
@@ -53,6 +75,7 @@ type Lobby struct {
 	Players         []*Player
 	HostPlayerID    string
 	Game            any
+	history         []HandHistory
 }
 
 type Public struct {
@@ -156,6 +179,26 @@ func (m *Manager) Get(id string) (Public, error) {
 	return Public{l.ID, l.Status, l.SmallBlind, l.BigBlind, l.StartingStack, l.MaxPlayers, l.TurnTimeSeconds, players}, nil
 }
 
+func (m *Manager) History(id string, limit int) ([]HandHistory, error) {
+	l, ok := m.Lookup(id)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if limit < 0 {
+		limit = 0
+	}
+	if limit > len(l.history) {
+		limit = len(l.history)
+	}
+	history := make([]HandHistory, limit)
+	for i := range limit {
+		history[i] = copyHandHistory(l.history[len(l.history)-1-i])
+	}
+	return history, nil
+}
+
 func (l *Lobby) Lock()   { l.mu.Lock() }
 func (l *Lobby) Unlock() { l.mu.Unlock() }
 
@@ -166,6 +209,25 @@ func (l *Lobby) Authenticate(playerID, token string) (*Player, bool) {
 		}
 	}
 	return nil, false
+}
+
+func (l *Lobby) AddHandHistory(hand HandHistory) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.history = append(l.history, copyHandHistory(hand))
+	if len(l.history) > MaxHandHistory {
+		l.history = append([]HandHistory(nil), l.history[len(l.history)-MaxHandHistory:]...)
+	}
+}
+
+func copyHandHistory(hand HandHistory) HandHistory {
+	copy := hand
+	copy.Winners = append([]HandWinner(nil), hand.Winners...)
+	copy.RevealedHands = make([]RevealedHand, len(hand.RevealedHands))
+	for i, revealed := range hand.RevealedHands {
+		copy.RevealedHands[i] = RevealedHand{PlayerID: revealed.PlayerID, Cards: append([]string(nil), revealed.Cards...)}
+	}
+	return copy
 }
 
 func randomID(bytes int) string {
