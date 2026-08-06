@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"pokey/internal/lobby"
 )
@@ -53,4 +54,50 @@ func TestLobbyRESTLifecycle(t *testing.T) {
 		t.Fatalf("full join status %d", resp.StatusCode)
 	}
 	resp.Body.Close()
+}
+
+func TestLobbyPostRateLimit(t *testing.T) {
+	handler := New(lobby.NewManager(), "http://front").Handler()
+	for i := 0; i < 10; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/lobbies/missing/join", strings.NewReader(`{"name":"Bob"}`))
+		req.RemoteAddr = "192.0.2.1:1234"
+		resp := httptest.NewRecorder()
+		handler.ServeHTTP(resp, req)
+		if resp.Code != http.StatusNotFound {
+			t.Fatalf("request %d status %d", i+1, resp.Code)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/lobbies", strings.NewReader(`{}`))
+	req.RemoteAddr = "192.0.2.1:5678"
+	resp := httptest.NewRecorder()
+	handler.ServeHTTP(resp, req)
+	if resp.Code != http.StatusTooManyRequests {
+		t.Fatalf("limited status %d", resp.Code)
+	}
+	if resp.Header().Get("Retry-After") == "" {
+		t.Fatal("missing Retry-After header")
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/lobbies", strings.NewReader(`{}`))
+	req.RemoteAddr = "192.0.2.2:1234"
+	resp = httptest.NewRecorder()
+	handler.ServeHTTP(resp, req)
+	if resp.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("different IP status %d", resp.Code)
+	}
+}
+
+func TestRateLimitWindowExpires(t *testing.T) {
+	limiter := newRateLimiter(1, time.Minute)
+	now := time.Date(2026, time.August, 6, 0, 0, 0, 0, time.UTC)
+	if allowed, _ := limiter.allow("192.0.2.1", now); !allowed {
+		t.Fatal("first request was limited")
+	}
+	if allowed, _ := limiter.allow("192.0.2.1", now); allowed {
+		t.Fatal("request above limit was allowed")
+	}
+	if allowed, _ := limiter.allow("192.0.2.1", now.Add(time.Minute)); !allowed {
+		t.Fatal("request after window was limited")
+	}
 }
