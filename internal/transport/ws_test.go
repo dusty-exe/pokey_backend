@@ -2,6 +2,7 @@ package transport
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -97,6 +98,18 @@ func TestWebSocketFullHandAndPrivacy(t *testing.T) {
 	}
 	if len(state.LastHandResult.RevealedHands) != 2 {
 		t.Fatalf("expected two revealed hands: %+v", state.LastHandResult)
+	}
+	resp, err := http.Get(httpServer.URL + "/api/lobbies/" + host.LobbyID + "/history")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var history []lobby.HandHistory
+	if err := json.NewDecoder(resp.Body).Decode(&history); err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != 1 || history[0].HandNumber != state.HandNumber || history[0].Pot != state.Pot || len(history[0].RevealedHands) != 2 || history[0].Timestamp.IsZero() {
+		t.Fatalf("completed hand was not persisted: %+v", history)
 	}
 }
 

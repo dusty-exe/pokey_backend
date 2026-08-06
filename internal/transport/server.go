@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"pokey/internal/lobby"
@@ -23,6 +24,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/lobbies", s.create)
 	mux.HandleFunc("POST /api/lobbies/{lobbyId}/join", s.join)
+	mux.HandleFunc("GET /api/lobbies/{lobbyId}/history", s.history)
 	mux.HandleFunc("GET /api/lobbies/{lobbyId}", s.get)
 	mux.HandleFunc("GET /ws/lobbies/{lobbyId}", s.websocket)
 	return s.cors(mux)
@@ -70,6 +72,25 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, public)
+}
+
+func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	limit := 20
+	if value := r.URL.Query().Get("limit"); value != "" {
+		var err error
+		limit, err = strconv.Atoi(value)
+		if err != nil || limit < 1 {
+			writeError(w, http.StatusUnprocessableEntity, errors.New("limit must be a positive integer"))
+			return
+		}
+	}
+	limit = min(limit, lobby.MaxHandHistory)
+	history, err := s.Manager.History(r.PathValue("lobbyId"), limit)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, history)
 }
 
 func decode(w http.ResponseWriter, r *http.Request, target any) bool {

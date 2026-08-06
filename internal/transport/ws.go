@@ -17,11 +17,12 @@ type client struct {
 	write    sync.Mutex
 }
 type room struct {
-	mu      sync.Mutex
-	lobby   *lobby.Lobby
-	table   *game.Table
-	clients map[*client]bool
-	timer   uint64
+	mu               sync.Mutex
+	lobby            *lobby.Lobby
+	table            *game.Table
+	clients          map[*client]bool
+	timer            uint64
+	lastRecordedHand int
 }
 type hub struct {
 	mu    sync.Mutex
@@ -114,6 +115,7 @@ func (r *room) handle(c *client, typ string, a poker.Action, amount *int) error 
 			in = append(in, game.PlayerInput{ID: p.ID, Name: p.Name, Seat: p.Seat, Stack: p.Stack})
 		}
 		r.table = game.New(r.lobby.ID, r.lobby.SmallBlind, r.lobby.BigBlind, r.lobby.TurnTimeSeconds, in)
+		r.lastRecordedHand = 0
 		dealt, e := r.table.StartHand()
 		if e != nil {
 			return e
@@ -156,6 +158,7 @@ func (r *room) sendCards(dealt map[string][]string) {
 }
 func (r *room) after() {
 	if r.table.Status == "hand_complete" {
+		r.recordHand()
 		r.timer++
 		time.AfterFunc(100*time.Millisecond, func() {
 			r.mu.Lock()
@@ -174,6 +177,29 @@ func (r *room) after() {
 	} else {
 		r.arm()
 	}
+}
+
+func (r *room) recordHand() {
+	if r.table.Result == nil || r.table.HandNumber == r.lastRecordedHand {
+		return
+	}
+	hand := lobby.HandHistory{
+		HandNumber: r.table.HandNumber,
+		Pot:        r.table.State().Pot,
+		Timestamp:  time.Now().UTC(),
+	}
+	for _, winner := range r.table.Result.Winners {
+		hand.Winners = append(hand.Winners, lobby.HandWinner{
+			PlayerID: winner.PlayerID, AmountWon: winner.AmountWon, HandDescription: winner.HandDescription,
+		})
+	}
+	for _, revealed := range r.table.Result.RevealedHands {
+		hand.RevealedHands = append(hand.RevealedHands, lobby.RevealedHand{
+			PlayerID: revealed.PlayerID, Cards: append([]string(nil), revealed.Cards...),
+		})
+	}
+	r.lobby.RecordHand(hand)
+	r.lastRecordedHand = r.table.HandNumber
 }
 func (r *room) sync() {
 	for _, g := range r.table.Players {

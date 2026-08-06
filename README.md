@@ -32,6 +32,7 @@ PORT=9000 FRONTEND_ORIGIN=https://pokey.example go run ./cmd/server
 - `POST /api/lobbies` creates a lobby and seats its host.
 - `POST /api/lobbies/:lobbyId/join` seats another player while the lobby is waiting.
 - `GET /api/lobbies/:lobbyId` returns public lobby metadata.
+- `GET /api/lobbies/:lobbyId/history?limit=N` returns completed hands, newest first (20 by default, up to 100).
 - `GET /ws/lobbies/:lobbyId?playerId=...&token=...` upgrades an authenticated player connection.
 
 The WebSocket accepts `start_game` and poker `action` messages and broadcasts table state. Hole cards are delivered only through a private `hole_cards` message to the player who owns them.
