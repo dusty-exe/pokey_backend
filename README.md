@@ -34,7 +34,7 @@ PORT=9000 FRONTEND_ORIGIN=https://pokey.example go run ./cmd/server
 - `GET /api/lobbies/:lobbyId` returns public lobby metadata.
 - `GET /ws/lobbies/:lobbyId?playerId=...&token=...` upgrades an authenticated player connection.
 
-The WebSocket accepts `start_game` and poker `action` messages and broadcasts table state. Hole cards are delivered only through a private `hole_cards` message to the player who owns them.
+Lobby creation accepts a `rebuysAllowed` boolean table rule. The WebSocket accepts `start_game`, poker `action`, and `{"type":"rebuy","amount":number}` messages. When rebuys are enabled, a busted player can rebuy between hands for an amount up to the original starting stack. Hole cards are delivered only through a private `hole_cards` message to the player who owns them.
 
 ## Development checks
 

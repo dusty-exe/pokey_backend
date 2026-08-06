@@ -114,6 +114,8 @@ func (r *room) handle(c *client, typ string, a poker.Action, amount *int) error 
 			in = append(in, game.PlayerInput{ID: p.ID, Name: p.Name, Seat: p.Seat, Stack: p.Stack})
 		}
 		r.table = game.New(r.lobby.ID, r.lobby.SmallBlind, r.lobby.BigBlind, r.lobby.TurnTimeSeconds, in)
+		r.table.StartingStack = r.lobby.StartingStack
+		r.table.RebuysAllowed = r.lobby.RebuysAllowed
 		dealt, e := r.table.StartHand()
 		if e != nil {
 			return e
@@ -138,6 +140,29 @@ func (r *room) handle(c *client, typ string, a poker.Action, amount *int) error 
 		}
 		r.sync()
 		r.after()
+		return nil
+	case "rebuy":
+		if r.table == nil {
+			return textError("game has not started")
+		}
+		if !r.lobby.RebuysAllowed {
+			return textError("rebuys are not allowed")
+		}
+		if amount == nil {
+			return textError("amount is required")
+		}
+		if e := r.table.Rebuy(c.playerID, *amount); e != nil {
+			return e
+		}
+		r.sync()
+		if r.table.Status == "finished" {
+			dealt, e := r.table.StartHand()
+			if e == nil {
+				r.lobby.Status = lobby.InProgress
+				r.sendCards(dealt)
+				r.arm()
+			}
+		}
 		return nil
 	default:
 		return textError("invalid message type")

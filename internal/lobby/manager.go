@@ -30,6 +30,7 @@ type Config struct {
 	StartingStack   int    `json:"startingStack"`
 	MaxPlayers      int    `json:"maxPlayers"`
 	TurnTimeSeconds int    `json:"turnTimeSeconds"`
+	RebuysAllowed   bool   `json:"rebuysAllowed"`
 }
 
 type Player struct {
@@ -50,6 +51,7 @@ type Lobby struct {
 	StartingStack   int
 	MaxPlayers      int
 	TurnTimeSeconds int
+	RebuysAllowed   bool
 	Players         []*Player
 	HostPlayerID    string
 	Game            any
@@ -63,6 +65,7 @@ type Public struct {
 	StartingStack   int       `json:"startingStack"`
 	MaxPlayers      int       `json:"maxPlayers"`
 	TurnTimeSeconds int       `json:"turnTimeSeconds"`
+	RebuysAllowed   bool      `json:"rebuysAllowed"`
 	Players         []*Player `json:"players"`
 }
 
@@ -92,7 +95,7 @@ func (m *Manager) Create(c Config) (Credentials, error) {
 	}
 	lobbyID, playerID, token := randomID(8), randomID(12), randomID(24)
 	p := &Player{ID: playerID, Name: c.HostName, Seat: 0, Stack: c.StartingStack, Token: token}
-	l := &Lobby{ID: lobbyID, Status: Waiting, SmallBlind: c.SmallBlind, BigBlind: c.BigBlind, StartingStack: c.StartingStack, MaxPlayers: c.MaxPlayers, TurnTimeSeconds: c.TurnTimeSeconds, Players: []*Player{p}, HostPlayerID: playerID}
+	l := &Lobby{ID: lobbyID, Status: Waiting, SmallBlind: c.SmallBlind, BigBlind: c.BigBlind, StartingStack: c.StartingStack, MaxPlayers: c.MaxPlayers, TurnTimeSeconds: c.TurnTimeSeconds, RebuysAllowed: c.RebuysAllowed, Players: []*Player{p}, HostPlayerID: playerID}
 	m.mu.Lock()
 	m.lobbies[lobbyID] = l
 	m.mu.Unlock()
@@ -153,7 +156,7 @@ func (m *Manager) Get(id string) (Public, error) {
 		copy.Token = ""
 		players[i] = &copy
 	}
-	return Public{l.ID, l.Status, l.SmallBlind, l.BigBlind, l.StartingStack, l.MaxPlayers, l.TurnTimeSeconds, players}, nil
+	return Public{l.ID, l.Status, l.SmallBlind, l.BigBlind, l.StartingStack, l.MaxPlayers, l.TurnTimeSeconds, l.RebuysAllowed, players}, nil
 }
 
 func (l *Lobby) Lock()   { l.mu.Lock() }

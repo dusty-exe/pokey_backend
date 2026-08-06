@@ -13,7 +13,7 @@ import (
 func TestLobbyRESTLifecycle(t *testing.T) {
 	s := httptest.NewServer(New(lobby.NewManager(), "http://front").Handler())
 	defer s.Close()
-	resp, err := http.Post(s.URL+"/api/lobbies", "application/json", strings.NewReader(`{"hostName":"Alice","smallBlind":5,"bigBlind":10,"startingStack":1000,"maxPlayers":2}`))
+	resp, err := http.Post(s.URL+"/api/lobbies", "application/json", strings.NewReader(`{"hostName":"Alice","smallBlind":5,"bigBlind":10,"startingStack":1000,"maxPlayers":2,"rebuysAllowed":true}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestLobbyRESTLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if len(pub.Players) != 2 || pub.TurnTimeSeconds != 30 {
+	if len(pub.Players) != 2 || pub.TurnTimeSeconds != 30 || !pub.RebuysAllowed {
 		t.Fatalf("bad lobby %+v", pub)
 	}
 	resp, _ = http.Post(s.URL+"/api/lobbies/"+creds.LobbyID+"/join", "application/json", strings.NewReader(`{"name":"Charlie"}`))

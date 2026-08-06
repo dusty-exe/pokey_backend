@@ -79,6 +79,8 @@ type State struct {
 	DealerSeat        int             `json:"dealerSeat"`
 	SmallBlind        int             `json:"smallBlind"`
 	BigBlind          int             `json:"bigBlind"`
+	StartingStack     int             `json:"startingStack"`
+	RebuysAllowed     bool            `json:"rebuysAllowed"`
 	LastHandResult    *HandResult     `json:"lastHandResult,omitempty"`
 	ActionLog         []string        `json:"actionLog"`
 }
@@ -86,6 +88,8 @@ type State struct {
 type Table struct {
 	LobbyID                           string
 	SmallBlind, BigBlind, TurnSeconds int
+	StartingStack                     int
+	RebuysAllowed                     bool
 	Players                           []*Player
 	HandNumber                        int
 	Status                            string
@@ -109,6 +113,27 @@ func New(lobbyID string, sb, bb, turnSeconds int, inputs []PlayerInput) *Table {
 	}
 	sort.Slice(t.Players, func(i, j int) bool { return t.Players[i].Seat < t.Players[j].Seat })
 	return t
+}
+
+func (t *Table) Rebuy(playerID string, amount int) error {
+	if !t.RebuysAllowed {
+		return errors.New("rebuys are not allowed")
+	}
+	if t.Status == "in_progress" {
+		return errors.New("rebuy is only available between hands")
+	}
+	p := t.player(playerID)
+	if p == nil {
+		return errors.New("player not found")
+	}
+	if p.Stack != 0 {
+		return errors.New("only a busted player can rebuy")
+	}
+	if amount <= 0 || amount > t.StartingStack {
+		return errors.New("rebuy amount must be between 1 and the starting stack")
+	}
+	p.Stack = amount
+	return nil
 }
 
 func (t *Table) StartHand() (map[string][]string, error) {
@@ -365,7 +390,7 @@ func (t *Table) pot() int {
 	return n
 }
 func (t *Table) State() State {
-	s := State{LobbyID: t.LobbyID, HandNumber: t.HandNumber, Status: t.Status, Phase: t.Phase, CommunityCards: []string{}, Pot: t.pot(), SidePots: t.sidePots(), CurrentBetToMatch: t.round.CurrentBet, MinRaiseTo: t.round.CurrentBet + max(t.round.LastRaise, t.BigBlind), DealerSeat: t.DealerSeat, SmallBlind: t.SmallBlind, BigBlind: t.BigBlind, LastHandResult: t.Result, ActionLog: append([]string{}, t.Log...)}
+	s := State{LobbyID: t.LobbyID, HandNumber: t.HandNumber, Status: t.Status, Phase: t.Phase, CommunityCards: []string{}, Pot: t.pot(), SidePots: t.sidePots(), CurrentBetToMatch: t.round.CurrentBet, MinRaiseTo: t.round.CurrentBet + max(t.round.LastRaise, t.BigBlind), DealerSeat: t.DealerSeat, SmallBlind: t.SmallBlind, BigBlind: t.BigBlind, StartingStack: t.StartingStack, RebuysAllowed: t.RebuysAllowed, LastHandResult: t.Result, ActionLog: append([]string{}, t.Log...)}
 	for _, c := range t.Community {
 		s.CommunityCards = append(s.CommunityCards, string(c))
 	}
