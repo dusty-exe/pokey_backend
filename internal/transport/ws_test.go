@@ -122,3 +122,35 @@ func TestStateJSONNeverContainsHoleCards(t *testing.T) {
 		t.Fatalf("state leaked cards: %s", data)
 	}
 }
+
+func TestRebuyRestartsFinishedTable(t *testing.T) {
+	m := lobby.NewManager()
+	host, err := m.Create(lobby.Config{HostName: "A", SmallBlind: 5, BigBlind: 10, StartingStack: 100, MaxPlayers: 2, RebuysAllowed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest, err := m.Join(host.LobbyID, "B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, _ := m.Lookup(host.LobbyID)
+	r := &room{lobby: l, clients: map[*client]bool{}}
+	r.table = game.New(l.ID, l.SmallBlind, l.BigBlind, l.TurnTimeSeconds, []game.PlayerInput{{ID: host.PlayerID, Name: "A", Seat: 0, Stack: 100}, {ID: guest.PlayerID, Name: "B", Seat: 1, Stack: 0}})
+	r.table.StartingStack = l.StartingStack
+	r.table.RebuysAllowed = l.RebuysAllowed
+	r.table.Status = "finished"
+
+	amount := 75
+	if err := r.handle(&client{playerID: guest.PlayerID}, "rebuy", "", &amount); err != nil {
+		t.Fatal(err)
+	}
+	state := r.table.State()
+	if state.Status != "in_progress" || state.HandNumber != 1 {
+		t.Fatalf("table did not restart: %+v", state)
+	}
+	for _, p := range state.Players {
+		if p.ID == guest.PlayerID && p.Stack != 65 {
+			t.Fatalf("guest stack after rebuy and big blind = %d, want 65", p.Stack)
+		}
+	}
+}

@@ -50,3 +50,32 @@ func TestAllInCreatesSidePots(t *testing.T) {
 		t.Fatalf("incorrect side pots: %+v", pots)
 	}
 }
+
+func TestRebuyRules(t *testing.T) {
+	table := New("x", 5, 10, 30, []PlayerInput{{ID: "a", Name: "A", Seat: 0, Stack: 0}, {ID: "b", Name: "B", Seat: 1, Stack: 200}})
+	table.StartingStack = 100
+	table.Status = "finished"
+
+	if err := table.Rebuy("a", 100); err == nil {
+		t.Fatal("rebuy succeeded when disabled")
+	}
+	table.RebuysAllowed = true
+	if err := table.Rebuy("a", 101); err == nil {
+		t.Fatal("rebuy above starting stack succeeded")
+	}
+	if err := table.Rebuy("a", 100); err != nil {
+		t.Fatal(err)
+	}
+	if table.player("a").Stack != 100 {
+		t.Fatalf("rebuy stack = %d, want 100", table.player("a").Stack)
+	}
+	if err := table.Rebuy("a", 50); err == nil {
+		t.Fatal("non-busted player rebought")
+	}
+
+	table.player("a").Stack = 0
+	table.Status = "in_progress"
+	if err := table.Rebuy("a", 50); err == nil {
+		t.Fatal("rebuy during a hand succeeded")
+	}
+}
