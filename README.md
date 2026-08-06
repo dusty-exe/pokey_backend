@@ -29,6 +29,7 @@ PORT=9000 FRONTEND_ORIGIN=https://pokey.example go run ./cmd/server
 
 ## API overview
 
+- `GET /healthz` reports server uptime and the number of active lobbies.
 - `POST /api/lobbies` creates a lobby and seats its host.
 - `POST /api/lobbies/:lobbyId/join` seats another player while the lobby is waiting.
 - `GET /api/lobbies/:lobbyId` returns public lobby metadata.

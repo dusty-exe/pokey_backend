@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"pokey/internal/lobby"
 )
@@ -13,19 +14,31 @@ type Server struct {
 	Manager *lobby.Manager
 	Origin  string
 	hub     *hub
+	started time.Time
 }
 
 func New(manager *lobby.Manager, origin string) *Server {
-	return &Server{Manager: manager, Origin: origin, hub: newHub()}
+	return &Server{Manager: manager, Origin: origin, hub: newHub(), started: time.Now()}
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("POST /api/lobbies", s.create)
 	mux.HandleFunc("POST /api/lobbies/{lobbyId}/join", s.join)
 	mux.HandleFunc("GET /api/lobbies/{lobbyId}", s.get)
 	mux.HandleFunc("GET /ws/lobbies/{lobbyId}", s.websocket)
 	return s.cors(mux)
+}
+
+func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, struct {
+		Uptime        int64 `json:"uptime"`
+		ActiveLobbies int   `json:"activeLobbies"`
+	}{
+		Uptime:        int64(time.Since(s.started).Seconds()),
+		ActiveLobbies: s.Manager.ActiveCount(),
+	})
 }
 
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {

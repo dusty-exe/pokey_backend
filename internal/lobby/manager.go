@@ -140,6 +140,25 @@ func (m *Manager) Lookup(id string) (*Lobby, bool) {
 	return l, ok
 }
 
+func (m *Manager) ActiveCount() int {
+	m.mu.RLock()
+	lobbies := make([]*Lobby, 0, len(m.lobbies))
+	for _, l := range m.lobbies {
+		lobbies = append(lobbies, l)
+	}
+	m.mu.RUnlock()
+
+	count := 0
+	for _, l := range lobbies {
+		l.mu.Lock()
+		if l.Status != Finished {
+			count++
+		}
+		l.mu.Unlock()
+	}
+	return count
+}
+
 func (m *Manager) Get(id string) (Public, error) {
 	l, ok := m.Lookup(id)
 	if !ok {
