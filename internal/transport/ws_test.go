@@ -1,7 +1,9 @@
 package transport
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -109,6 +111,43 @@ func TestWebSocketRejectsBadToken(t *testing.T) {
 	_, resp, err := websocket.DefaultDialer.Dial(url, nil)
 	if err == nil || resp.StatusCode != 401 {
 		t.Fatalf("expected 401, response=%v err=%v", resp, err)
+	}
+}
+
+func TestShutdownNotifiesClientsAndRejectsRequests(t *testing.T) {
+	m := lobby.NewManager()
+	credentials, err := m.Create(lobby.Config{HostName: "A", SmallBlind: 5, BigBlind: 10, StartingStack: 100, MaxPlayers: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transportServer := New(m, "x")
+	httpServer := httptest.NewServer(transportServer.Handler())
+	defer httpServer.Close()
+	conn := dialPlayer(t, httpServer.URL, credentials.LobbyID, credentials)
+	defer conn.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := transportServer.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var message envelope
+	if err := conn.ReadJSON(&message); err != nil {
+		t.Fatal(err)
+	}
+	if message.Type != "shutdown" || message.Message != "server is shutting down" {
+		t.Fatalf("unexpected shutdown message: %+v", message)
+	}
+
+	response, err := http.Get(httpServer.URL + "/api/lobbies/" + credentials.LobbyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("request during shutdown returned %d", response.StatusCode)
 	}
 }
 
