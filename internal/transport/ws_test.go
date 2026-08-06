@@ -43,6 +43,26 @@ func nextState(t *testing.T, c *websocket.Conn) game.State {
 	}
 }
 
+func nextStateAndCards(t *testing.T, c *websocket.Conn) (game.State, []string) {
+	t.Helper()
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var state game.State
+	var cards []string
+	for state.LobbyID == "" || len(cards) != 2 {
+		var e envelope
+		if err := c.ReadJSON(&e); err != nil {
+			t.Fatal(err)
+		}
+		switch e.Type {
+		case "state":
+			state = e.State
+		case "hole_cards":
+			cards = e.Cards
+		}
+	}
+	return state, cards
+}
+
 func TestWebSocketFullHandAndPrivacy(t *testing.T) {
 	m := lobby.NewManager()
 	host, err := m.Create(lobby.Config{HostName: "A", SmallBlind: 5, BigBlind: 10, StartingStack: 100, MaxPlayers: 2, TurnTimeSeconds: 5})
@@ -122,6 +142,53 @@ func TestWebSocketRejectsBadToken(t *testing.T) {
 	_, resp, err := websocket.DefaultDialer.Dial(url, nil)
 	if err == nil || resp.StatusCode != 401 {
 		t.Fatalf("expected 401, response=%v err=%v", resp, err)
+	}
+}
+
+func TestWebSocketReconnectReplaysStateAndHoleCards(t *testing.T) {
+	m := lobby.NewManager()
+	host, err := m.Create(lobby.Config{HostName: "A", SmallBlind: 5, BigBlind: 10, StartingStack: 100, MaxPlayers: 2, TurnTimeSeconds: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest, err := m.Join(host.LobbyID, "B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(New(m, "http://localhost").Handler())
+	defer s.Close()
+
+	a := dialPlayer(t, s.URL, host.LobbyID, host)
+	b := dialPlayer(t, s.URL, host.LobbyID, guest)
+	defer b.Close()
+	if err := a.WriteJSON(map[string]any{"type": "start_game"}); err != nil {
+		t.Fatal(err)
+	}
+	initial, originalCards := nextStateAndCards(t, a)
+	_ = nextState(t, b)
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	disconnected := nextState(t, b)
+	for _, p := range disconnected.Players {
+		if p.ID == host.PlayerID && p.Connected {
+			t.Fatal("host remained connected after closing WebSocket")
+		}
+	}
+
+	reconnected := dialPlayer(t, s.URL, host.LobbyID, host)
+	defer reconnected.Close()
+	replayed, replayedCards := nextStateAndCards(t, reconnected)
+	if replayed.HandNumber != initial.HandNumber || replayed.Phase != initial.Phase || replayed.Pot != initial.Pot {
+		t.Fatalf("replayed state does not match current hand: initial=%+v replayed=%+v", initial, replayed)
+	}
+	if strings.Join(replayedCards, ",") != strings.Join(originalCards, ",") {
+		t.Fatalf("replayed hole cards changed: initial=%v replayed=%v", originalCards, replayedCards)
+	}
+	for _, p := range replayed.Players {
+		if p.ID == host.PlayerID && !p.Connected {
+			t.Fatal("replayed state did not mark host connected")
+		}
 	}
 }
 

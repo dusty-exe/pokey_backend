@@ -69,6 +69,7 @@ func (s *Server) websocket(w http.ResponseWriter, q *http.Request) {
 		r.table.SetConnected(p.ID, true)
 	}
 	r.broadcast()
+	r.sendHoleCards(c)
 	r.mu.Unlock()
 	defer func() {
 		r.mu.Lock()
@@ -153,6 +154,13 @@ func (r *room) sendCards(dealt map[string][]string) {
 	for c := range r.clients {
 		if x := dealt[c.playerID]; len(x) == 2 {
 			c.send(map[string]any{"type": "hole_cards", "cards": x})
+		}
+	}
+}
+func (r *room) sendHoleCards(c *client) {
+	if r.table != nil {
+		if cards := r.table.HoleCards(c.playerID); len(cards) == 2 {
+			c.send(map[string]any{"type": "hole_cards", "cards": cards})
 		}
 	}
 }
