@@ -6,13 +6,20 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 var (
 	ErrNotFound = errors.New("lobby not found")
 	ErrFull     = errors.New("lobby is full")
 	ErrStarted  = errors.New("lobby is not accepting players")
-	ErrName     = errors.New("name must not be empty")
+	ErrName     = errors.New("name must be between 1 and 30 characters")
+)
+
+const (
+	MaxNameLength    = 30
+	MaxBlind         = 1_000_000
+	MaxStartingStack = 1_000_000_000
 )
 
 type Status string
@@ -81,11 +88,23 @@ func NewManager() *Manager { return &Manager{lobbies: make(map[string]*Lobby)} }
 
 func (m *Manager) Create(c Config) (Credentials, error) {
 	c.HostName = strings.TrimSpace(c.HostName)
-	if c.HostName == "" {
-		return Credentials{}, ErrName
+	if err := validateName("hostName", c.HostName); err != nil {
+		return Credentials{}, err
 	}
-	if c.SmallBlind <= 0 || c.BigBlind < c.SmallBlind || c.StartingStack <= c.BigBlind || c.MaxPlayers < 2 || c.MaxPlayers > 9 || c.TurnTimeSeconds < 0 {
-		return Credentials{}, errors.New("invalid lobby settings")
+	if c.SmallBlind < 1 || c.SmallBlind > MaxBlind {
+		return Credentials{}, errors.New("smallBlind must be between 1 and 1000000")
+	}
+	if c.BigBlind < c.SmallBlind || c.BigBlind > MaxBlind {
+		return Credentials{}, errors.New("bigBlind must be between smallBlind and 1000000")
+	}
+	if c.StartingStack <= c.BigBlind || c.StartingStack > MaxStartingStack {
+		return Credentials{}, errors.New("startingStack must be greater than bigBlind and at most 1000000000")
+	}
+	if c.MaxPlayers < 2 || c.MaxPlayers > 9 {
+		return Credentials{}, errors.New("maxPlayers must be between 2 and 9")
+	}
+	if c.TurnTimeSeconds < 0 {
+		return Credentials{}, errors.New("turnTimeSeconds must not be negative")
 	}
 	if c.TurnTimeSeconds == 0 {
 		c.TurnTimeSeconds = 30
@@ -105,8 +124,8 @@ func (m *Manager) Join(lobbyID, name string) (Credentials, error) {
 		return Credentials{}, ErrNotFound
 	}
 	name = strings.TrimSpace(name)
-	if name == "" {
-		return Credentials{}, ErrName
+	if err := validateName("name", name); err != nil {
+		return Credentials{}, err
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -119,6 +138,17 @@ func (m *Manager) Join(lobbyID, name string) (Credentials, error) {
 	id, token := randomID(12), randomID(24)
 	l.Players = append(l.Players, &Player{ID: id, Name: name, Seat: nextSeat(l.Players), Stack: l.StartingStack, Token: token})
 	return Credentials{PlayerID: id, PlayerToken: token}, nil
+}
+
+func validateName(field, name string) error {
+	length := utf8.RuneCountInString(name)
+	if length < 1 || length > MaxNameLength {
+		if field == "name" {
+			return ErrName
+		}
+		return errors.New(field + " must be between 1 and 30 characters")
+	}
+	return nil
 }
 
 func nextSeat(players []*Player) int {
