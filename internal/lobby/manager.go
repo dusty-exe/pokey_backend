@@ -6,7 +6,10 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 )
+
+const MaxHandHistory = 100
 
 var (
 	ErrNotFound = errors.New("lobby not found")
@@ -53,6 +56,7 @@ type Lobby struct {
 	Players         []*Player
 	HostPlayerID    string
 	Game            any
+	history         []HandHistory
 }
 
 type Public struct {
@@ -70,6 +74,25 @@ type Credentials struct {
 	LobbyID     string `json:"lobbyId,omitempty"`
 	PlayerID    string `json:"playerId"`
 	PlayerToken string `json:"playerToken"`
+}
+
+type HandWinner struct {
+	PlayerID        string `json:"playerId"`
+	AmountWon       int    `json:"amountWon"`
+	HandDescription string `json:"handDescription"`
+}
+
+type RevealedHand struct {
+	PlayerID string   `json:"playerId"`
+	Cards    []string `json:"cards"`
+}
+
+type HandHistory struct {
+	HandNumber    int            `json:"handNumber"`
+	Winners       []HandWinner   `json:"winners"`
+	Pot           int            `json:"pot"`
+	RevealedHands []RevealedHand `json:"revealedHands"`
+	Timestamp     time.Time      `json:"timestamp"`
 }
 
 type Manager struct {
@@ -156,8 +179,48 @@ func (m *Manager) Get(id string) (Public, error) {
 	return Public{l.ID, l.Status, l.SmallBlind, l.BigBlind, l.StartingStack, l.MaxPlayers, l.TurnTimeSeconds, players}, nil
 }
 
+func (m *Manager) History(id string, limit int) ([]HandHistory, error) {
+	l, ok := m.Lookup(id)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return l.History(limit), nil
+}
+
 func (l *Lobby) Lock()   { l.mu.Lock() }
 func (l *Lobby) Unlock() { l.mu.Unlock() }
+
+func (l *Lobby) RecordHand(hand HandHistory) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.history = append(l.history, cloneHandHistory(hand))
+	if len(l.history) > MaxHandHistory {
+		l.history = append([]HandHistory(nil), l.history[len(l.history)-MaxHandHistory:]...)
+	}
+}
+
+func (l *Lobby) History(limit int) []HandHistory {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if limit <= 0 {
+		return []HandHistory{}
+	}
+	limit = min(limit, len(l.history))
+	history := make([]HandHistory, 0, limit)
+	for i := len(l.history) - 1; i >= len(l.history)-limit; i-- {
+		history = append(history, cloneHandHistory(l.history[i]))
+	}
+	return history
+}
+
+func cloneHandHistory(hand HandHistory) HandHistory {
+	hand.Winners = append([]HandWinner(nil), hand.Winners...)
+	hand.RevealedHands = append([]RevealedHand(nil), hand.RevealedHands...)
+	for i := range hand.RevealedHands {
+		hand.RevealedHands[i].Cards = append([]string(nil), hand.RevealedHands[i].Cards...)
+	}
+	return hand
+}
 
 func (l *Lobby) Authenticate(playerID, token string) (*Player, bool) {
 	for _, p := range l.Players {
